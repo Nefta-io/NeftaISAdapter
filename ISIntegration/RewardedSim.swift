@@ -98,7 +98,7 @@ public class RewardedSim : UIView {
         }
         
         func retryLoad() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + ISNeftaCustomAdapter.GetRetryDelayInSeconds(insight: _insight)) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + ISNeftaCustomAdapter.GetRetryDelayInSeconds(insight: _insight, adUnitId: _adUnitId)) {
                 self._state = .Idle
                 self._controller.RetryLoading()
             }
@@ -107,6 +107,7 @@ public class RewardedSim : UIView {
     
     private var _trackA: Track!
     private var _trackB: Track!
+    private var _isFirstRequest = true
     private var _isFirstResponseReceived = false
     
     @IBOutlet weak var _loadSwitch: UISwitch!
@@ -128,9 +129,25 @@ public class RewardedSim : UIView {
     private var _viewController: ViewController!
     public static var Instance: RewardedSim!
     
+    public func OnAdLogicReady() {
+        _loadSwitch.isEnabled = true
+    }
+    
     private func LoadTracks() {
         LoadTrack(track: _trackA, otherState: _trackB._state)
         LoadTrack(track: _trackB, otherState: _trackA._state)
+        
+        let stopWaitingForFirstResponseAfter = NeftaPlugin._instance?._state._firstResponseTimeoutRewardedInMs ?? 0
+        if _isFirstRequest && stopWaitingForFirstResponseAfter > 0 {
+            _isFirstRequest = false
+            
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(stopWaitingForFirstResponseAfter) * 0.001) {
+                if !self._isFirstResponseReceived {
+                    self._isFirstResponseReceived = true
+                    self.LoadTracks()
+                }
+            }
+        }
     }
     
     private func LoadTrack(track: Track, otherState: State) {
@@ -152,10 +169,14 @@ public class RewardedSim : UIView {
             self.Log("Load with insights: \(insights)")
             if let insight = insights._rewarded {
                 track._insight = insight
-                let config = LPMRewardedAdConfigBuilder()
-                    .set(bidFloor: insight._floorPrice as NSNumber)
-                    .build()
-                track._rewarded = SimRewarded(adUnitId: track._adUnitId, config: config)
+                if insight._floorPrice >= 0 {
+                    let config = LPMRewardedAdConfigBuilder()
+                        .set(bidFloor: insight._floorPrice as NSNumber)
+                        .build()
+                    track._rewarded = SimRewarded(adUnitId: track._adUnitId, config: config)
+                } else {
+                    track._rewarded = SimRewarded(adUnitId: track._adUnitId)
+                }
                 track._rewarded!.setDelegate(track)
                 
                 ISNeftaCustomAdapter.onExternalMediationRequest(withRewarded: track._rewarded!, adUnitId: track._adUnitId, insight: insight)

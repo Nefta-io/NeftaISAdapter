@@ -19,15 +19,30 @@ class ViewController: UIViewController {
     @IBOutlet weak var _title: UILabel!
     @IBOutlet weak var _testSuite: UIButton!
     
+    private enum TestGroup {
+        case Control
+        case Optimized
+        case NeftaDecides
+        case Simulator
+    }
+    
     @IBOutlet weak var _groupView: UIView!
     @IBOutlet weak var _controlButton: UIButton!
     @IBOutlet weak var _optimizedButton: UIButton!
+    @IBOutlet weak var _indifferentButton: UIButton!
     @IBOutlet weak var _simulatorButton: UIButton!
     
     @IBOutlet weak var _interstitialUi: InterstitialUi!
     @IBOutlet weak var _rewardedUi: RewardedUi!
     @IBOutlet weak var _interstitialSim: InterstitialSim!
     @IBOutlet weak var _rewardedSim: RewardedSim!
+    
+    private var _isLevelPlayReady = false
+    private var _isNeftaReady = false
+    private var _neftaConfig: InitConfiguration?
+    private var _groupChosen = false
+    private var _adLogicStarted = false
+    private var _testGroup: TestGroup?
     
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -38,6 +53,13 @@ class ViewController: UIViewController {
         NeftaPlugin.EnableLogging(enable: true)
         ISNeftaCustomAdapter.Init(appId: "5759667955302400", sendImpressions: true, onReady: { initConfig in
             print("Nefta initialized, nuid: \(initConfig._nuid)")
+            self._neftaConfig = initConfig
+            self._isNeftaReady = true
+            
+            if self._groupChosen && self._testGroup == .NeftaDecides {
+                self.StartAdLogic(isOptimized: initConfig._isSessionOptimized)
+            }
+            self.OnAdLogicReady()
         })
         
         if let path = Bundle.main.path(forResource: "config", ofType: "plist"), let dict = NSDictionary(contentsOfFile: path) {
@@ -53,6 +75,8 @@ class ViewController: UIViewController {
                         return
                     }
                     print("NeftaPluginIS sdk initialization succeeded")
+                    self._isLevelPlayReady = true
+                    self.OnAdLogicReady()
                 }
                 
                 _testSuite.addTarget(self, action: #selector(onTestSuite), for: .touchUpInside)
@@ -64,33 +88,81 @@ class ViewController: UIViewController {
         LevelPlay.launchTestSuite(self)
     }
     
+    private func OnAdLogicReady() {
+        if _isLevelPlayReady && _isNeftaReady {
+            _interstitialUi.OnAdLogicReady()
+            _rewardedUi.OnAdLogicReady()
+            
+            _interstitialSim.OnAdLogicReady()
+            _rewardedSim.OnAdLogicReady()
+        }
+    }
+    
     private func InitializeUI() {
         _title!.text = "Nefta Adapter for\n LevelPlay \(LevelPlay.sdkVersion())"
         
         _controlButton.addTarget(self, action: #selector(OnControlClick), for: .touchUpInside)
         _optimizedButton.addTarget(self, action: #selector(OnOptimizedClick), for: .touchUpInside)
+        _indifferentButton.addTarget(self, action: #selector(OnIndifferentClick), for: .touchUpInside)
         _simulatorButton.addTarget(self, action: #selector(OnSimulatorClick), for: .touchUpInside)
     }
     
     @objc func OnControlClick() {
-        _groupView.isHidden = true
-        
-        _interstitialUi.Init(logic: InterstitialDefault(), viewController: self)
-        _rewardedUi.Init(logic: RewardedDefault(), viewController: self)
+        ChooseGroup(testGroup: .Control)
     }
     
     @objc func OnOptimizedClick() {
-        _groupView.isHidden = true
-        
-        _interstitialUi.Init(logic: InterstitialOptimized(), viewController: self)
-        _rewardedUi.Init(logic: RewardedOptimized(), viewController: self)
+        ChooseGroup(testGroup: .Optimized)
+    }
+    
+    @objc func OnIndifferentClick() {
+        ChooseGroup(testGroup: .NeftaDecides)
     }
     
     @objc func OnSimulatorClick() {
+        ChooseGroup(testGroup: .Simulator)
+    }
+    
+    private func ChooseGroup(testGroup: TestGroup) {
         _groupView.isHidden = true
+        _groupChosen = true
+        _testGroup = testGroup
         
-        _interstitialSim.Init(viewController: self)
-        _rewardedSim.Init(viewController: self)
+        if testGroup == .Simulator {
+            NeftaPlugin.SetInterstitialLogic(isOptimized: true)
+            NeftaPlugin.SetRewardedLogic(isOptimized: true)
+            _interstitialSim.Init(viewController: self)
+            _rewardedSim.Init(viewController: self)
+            
+            self._isLevelPlayReady = true
+            self.OnAdLogicReady()
+            return
+        }
+        if testGroup == .Control {
+            StartAdLogic(isOptimized: false)
+        } else if testGroup == .Optimized {
+            StartAdLogic(isOptimized: true)
+        } else if testGroup == .NeftaDecides, let config = _neftaConfig {
+            StartAdLogic(isOptimized: config._isSessionOptimized)
+        }
+    }
+    
+    private func StartAdLogic(isOptimized: Bool) {
+        if _adLogicStarted {
+            return
+        }
+        _adLogicStarted = true
+        
+        print("Starting LevelPlay as \(isOptimized ? "optimized" : "control")")
+        NeftaPlugin.SetInterstitialLogic(isOptimized: isOptimized)
+        NeftaPlugin.SetRewardedLogic(isOptimized: isOptimized)
+        if isOptimized {
+            _interstitialUi.Init(logic: InterstitialOptimized(), viewController: self)
+            _rewardedUi.Init(logic: RewardedOptimized(), viewController: self)
+        } else {
+            _interstitialUi.Init(logic: InterstitialDefault(), viewController: self)
+            _rewardedUi.Init(logic: RewardedDefault(), viewController: self)
+        }
     }
 }
 

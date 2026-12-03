@@ -5,5 +5,5 @@ target 'ISIntegration' do
   project 'ISIntegration.xcodeproj'
 
   pod 'IronSourceSDK'
-  pod 'NeftaISAdapter'
+  pod 'NeftaISAdapter', :path => '.'
 end

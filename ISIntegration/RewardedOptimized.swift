@@ -90,7 +90,7 @@ class RewardedOptimized : Rewarded {
         }
         
         func retryLoad() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + ISNeftaCustomAdapter.GetRetryDelayInSeconds(insight: _insight)) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + ISNeftaCustomAdapter.GetRetryDelayInSeconds(insight: _insight, adUnitId: _adUnitId)) {
                 self._state = .Idle
                 self._controller.RetryLoadTracks()
             }
@@ -99,6 +99,7 @@ class RewardedOptimized : Rewarded {
     
     private var _trackA: Track!
     private var _trackB: Track!
+    private var _isFirstRequest = true
     private var _isFirstResponseReceived = false
     
     private var _ui: RewardedUi!
@@ -111,8 +112,24 @@ class RewardedOptimized : Rewarded {
     }
     
     public func Load() {
+        if !_ui.IsAutoLoad {
+            return
+        }
+        
         LoadTrack(track: _trackA, otherState: _trackB._state)
         LoadTrack(track: _trackB, otherState: _trackA._state)
+        
+        let stopWaitingForFirstResponseAfter = NeftaPlugin._instance?._state._firstResponseTimeoutRewardedInMs ?? 0
+        if _isFirstRequest && stopWaitingForFirstResponseAfter > 0 {
+            _isFirstRequest = false
+            
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(stopWaitingForFirstResponseAfter) * 0.001) {
+                if !self._isFirstResponseReceived {
+                    self._isFirstResponseReceived = true
+                    self.Load()
+                }
+            }
+        }
     }
     
     private func LoadTrack(track: Track, otherState: State) {
